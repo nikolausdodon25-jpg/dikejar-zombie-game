@@ -24,8 +24,16 @@ jobs:
         run: |
           npm init -y
           npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0
-          npx cap init "Urang Melumpat" com.urang.melumpat --web-dir www
+          npx cap init "Dikejar Zombie" com.urang.melumpat --web-dir www
           npx cap add android
+          if [ -f icon.png ]; then
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for d in android/app/src/main/res/mipmap-*; do
+              for n in ic_launcher ic_launcher_round; do
+                convert icon.png -resize 192x192^ -gravity center -extent 192x192 $d/$n.png
+              done
+            done
+          fi
           cd android
           ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
