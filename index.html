@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Urang Melumpat</title>
+<meta name="claude:search" content="Game lari 3D tiga jalur di kota terbengkalai sambil dikejar monster. Pemain menghindari mobil rusak dan reruntuhan serta mengumpulkan koin dan nyawa. Mirip game endless runner.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1a24;color:#fff3dc;font-family:system-ui,sans-serif}
+canvas{position:fixed;inset:0;touch-action:none;filter:contrast(1.1) saturate(1.1)}
+#v,#o,.h{position:fixed;pointer-events:none}
+#v{inset:0;background:radial-gradient(transparent 55%,#100a18b0)}
+.h{top:calc(10px + env(safe-area-inset-top,0px));font-weight:800;font-size:22px;text-shadow:0 2px 4px #000}
+#l{left:14px;color:#ff5a68;font-size:28px}#s{right:14px;text-align:right;font-size:17px}
+#w{right:12px;top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px));font-size:14px;opacity:.6}
+#o{inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;white-space:pre-line;font-size:17px;line-height:1.7;text-shadow:0 2px 6px #000}
+#o b{font-size:34px}
+</style></head><body>
+<div id="v"></div><div class="h" id="l"></div><div class="h" id="s"></div><div class="h" id="w">Urang Melumpat</div>
+<div id="o"><b>Urang Melumpat</b>Geser kiri atau kanan: pindah jalur
+Geser atas: lompati mobil
+Ketuk untuk mulai</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.THREE)$('o').textContent='Grafis gagal dimuat. Periksa internet lalu buka lagi.';
+const T=THREE,R=Math.random,ren=new T.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.outputEncoding=T.sRGBEncoding;
+ren.toneMapping=T.ACESFilmicToneMapping;ren.toneMappingExposure=1.25;document.body.prepend(ren.domElement);
+const scene=new T.Scene();scene.background=new T.Color('#1a213d');scene.fog=new T.Fog('#1a213d',20,62);
+const cam=new T.PerspectiveCamera(65,1,.1,120);cam.position.set(0,4.5,8);cam.lookAt(0,1,-4);
+function size(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',size);size();
+scene.add(new T.HemisphereLight('#8fa3d8','#221d30',.75));
+const sun=new T.DirectionalLight('#9db4ff',.7);sun.position.set(-6,10,4);scene.add(sun);
+// tekstur prosedural untuk material PBR
+function tex(base,n,crack){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+ g.fillStyle=base;g.fillRect(0,0,128,128);
+ for(let i=0;i<n;i++){g.fillStyle=R()<.5?'#0003':'#fff2';g.fillRect(R()*128,R()*128,1+R()*3,1+R()*3)}
+ g.strokeStyle='#0007';for(let i=0;i<crack;i++){let x=R()*128,y=R()*128;g.beginPath();g.moveTo(x,y);for(let j=0;j<4;j++)g.lineTo(x+=R()*30-15,y+=R()*30-8);g.stroke()}
+ const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.encoding=T.sRGBEncoding;return t}
+const mat=(col,rough=.8,metal=0,noise=500,crack=3)=>{const m=tex(col,noise,crack);return new T.MeshStandardMaterial({map:m,bumpMap:m,bumpScale:.04,roughnessMap:m,roughness:rough*1.4,metalness:metal})};
+const M={wall:mat('#8a7b83',.9),wall2:mat('#9a6f5e',.9),dark:mat('#24212c',.3,.4),rust:mat('#a2502f',.5,.6,900),tire:mat('#17151a',.9),
+ gold:new T.MeshStandardMaterial({color:'#ffc53d',metalness:.8,roughness:.25,emissive:'#5a3a00'}),
+ red:new T.MeshStandardMaterial({color:'#ff4456',emissive:'#70101c'}),coat:mat('#77754a',1),pants:mat('#515b6b',1),skin:mat('#c4916a',.8),
+ hair:mat('#4a3526',1),zom:mat('#8fbf6a',.8),mon:mat('#356b42',.7),eye:new T.MeshBasicMaterial({color:'#ffe14d'}),fire:new T.MeshBasicMaterial({color:'#ff8c2b'})};
+const BOX=new T.BoxGeometry(1,1,1),BALL=new T.SphereGeometry(.5,14,10),DISC=new T.CylinderGeometry(.4,.4,.1,18),CONE=new T.ConeGeometry(.5,1,10);
+// procedural modeling: bentuk batu dan acak berbenih (sama untuk pantulannya)
+let rs=1;const rnd=()=>(rs=rs*16807%2147483647)/2147483647;
+const ROCK=new T.IcosahedronGeometry(.5,1),P=ROCK.attributes.position;
+for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),z=P.getZ(i),k=.7+Math.abs(Math.sin(x*91+y*47+z*23))*.6;P.setXYZ(i,x*k,y*k,z*k)}
+ROCK.computeVertexNormals();
+function part(g,m,w,h,d,x,y,z,geo=BOX){const o=new T.Mesh(geo,m);o.scale.set(w,h,d);o.position.set(x,y,z);g.add(o);return o}
+// kota dengan procedural instancing, pola berulang tiap 24 satuan
+function city(){const G=new T.Group(),d=new T.Object3D();
+ const inst=(m,list)=>{const im=new T.InstancedMesh(BOX,m,list.length);list.forEach((a,i)=>{d.position.set(a[0],a[1],a[2]);d.scale.set(a[3],a[4],a[5]);d.rotation.set(0,a[6]||0,a[7]||0);d.updateMatrix();im.setMatrixAt(i,d.matrix)});G.add(im)};
+ const A=[],B=[],W=[],J=[];
+ for(let k=-4;k<2;k++)for(let i=0;i<4;i++)for(const s of[-1,1]){const z=k*24+i*6,h=4+(i*5+s+9)%4*1.4;
+  (i%2?A:B).push([s*7,h/2,z,3.4,h,5]);(i%2?A:B).push([s*7.6,h+.4,z-1,1.6,1,2,0,.3*s]);
+  for(let y=1;y<h-.6;y+=1.3)for(let q=-1.6;q<2;q+=1.6)W.push([s*5.28,y,z+q,.08,.8,.8]);
+  for(let j=0;j<5;j++)J.push([s*(3.2+(j*7%5)*.3),.12,z+j*1.1-2,.5,.3,.4,j,j*.4])}
+ inst(M.wall,A);inst(M.wall2,B);inst(M.dark,W);inst(M.wall,J);scene.add(G);return G}
+const towns=[city(),city()];towns[1].scale.y=-1;
+// jalan basah tembus sebagian: objek cermin di bawahnya menjadi planar reflection
+const roadM=mat('#4a4650',.35,.35,1600,6);roadM.transparent=true;roadM.opacity=.78;roadM.map.repeat.set(2,30);
+const road=new T.Mesh(new T.PlaneGeometry(5.6,120),roadM);road.rotation.x=-Math.PI/2;road.position.z=-45;scene.add(road);
+for(const s of[-1,1])part(scene,M.wall,9,.1,120,s*7.3,-.05,-45);
+const marks=new T.Group();scene.add(marks);for(let z=-60;z<12;z+=4)for(const x of[-.8,.8])part(marks,M.coat,.1,.02,1.6,x,.02,z);
+function man(){const g=new T.Group();g.legs=[];g.arms=[];
+ for(const s of[-1,1]){const leg=new T.Group();leg.position.set(s*.18,.7,0);part(leg,M.pants,.24,.62,.26,0,-.3,0);part(leg,M.hair,.28,.14,.42,0,-.65,-.06);g.add(leg);g.legs.push(leg);
+  const arm=new T.Group();arm.position.set(s*.45,1.4,0);part(arm,M.coat,.18,.65,.2,0,-.28,0);part(arm,M.skin,.16,.16,.16,0,-.67,0);g.add(arm);g.arms.push(arm)}
+ part(g,M.coat,.7,.8,.42,0,1.08,0);part(g,M.coat,.8,.2,.48,0,.72,0);part(g,M.rust,.24,.22,.05,.12,1.05,.23);
+ part(g,M.skin,.44,.44,.44,0,1.72,0,BALL);part(g,M.hair,.48,.36,.44,0,1.76,.06,BALL);part(g,M.rust,.5,.2,.5,0,1.96,0);return g}
+function make(k){const g=new T.Group();
+ if(k=='car'){const p=[M.rust,M.coat,M.pants,M.wall2][rnd()*4|0],h=.35+rnd()*.2;part(g,p,1.3,.45,2,0,.5,0);part(g,p,1.15,h,.8+rnd()*.5,0,.72+h/2,-.1).rotation.z=rnd()*.12-.06;part(g,M.dark,1.18,h*.7,.7,0,.75+h/2,-.1);
+  for(const x of[-.62,.62])for(const z of[-.65,.65])part(g,M.tire,.55,1.8,.55,x,.3,z,DISC).rotation.z=Math.PI/2;
+  for(const x of[-.4,.4])part(g,M.red,.25,.14,.05,x,.55,1.01)}
+ else if(k=='ruin'){let y=0;for(let i=0;i<3;i++){const h=.7+rnd()*.4,w=1.45-i*.2-rnd()*.2,x=(rnd()-.5)*.3;part(g,rnd()<.5?M.wall:M.wall2,w,h,1,x,y+h/2,0).rotation.z=(rnd()-.5)*.2*i;
+   for(const q of[-.28,.28])part(g,M.dark,.25,h*.5,.05,x+q*w,y+h/2,.52);y+=h}
+  for(let i=0;i<5;i++){const s=.3+rnd()*.4;part(g,M.wall,s,s*.7,s,rnd()*1.4-.7,s*.3,.6+rnd()*.3,ROCK).rotation.y=rnd()*6}}
+ else if(k=='coin')part(g,M.gold,.8,1,.8,0,.9,0,DISC).rotation.x=Math.PI/2;
+ else{part(g,M.red,.9,1.2,.9,0,1,0,new T.OctahedronGeometry(.5))}
+ return g}
+// karakter, monster, zombie, meteor beserta cerminnya
+const pair=f=>{const a=f(),b=f();scene.add(a,b);return[a,b]};
+const mirror=([a,b])=>{b.position.copy(a.position);b.position.y*=-1;b.rotation.copy(a.rotation);b.rotation.x*=-1;b.rotation.z*=-1;b.scale.set(1,-1,1);b.visible=a.visible};
+const hero=pair(man);
+// ganti karakter: jaket, celana, topi, kulit, rambut
+const flat=c=>new T.MeshStandardMaterial({color:c,roughness:.5,metalness:.2});
+const SK=[['Pengembara'],['Ninja','#15151d','#15151d','#b3121f','#d9a77f','#15151d'],['Astronaut','#e8edf2','#cfd6de','#ff8a1f','#9fd8ff','#e8edf2'],['Pahlawan','#c8202f','#1f4fbf','#ffd23d','#d9a77f','#1c1410'],['Robot','#8d9aa8','#5c6773','#2fe0d0','#aab6c2','#6d7884']].map(([n,...c])=>({n,m:c.map(flat)}));
+const KEYS=[M.coat,M.pants,M.rust,M.skin,M.hair];for(const h of hero)h.traverse(o=>{if(o.isMesh)o.userData.a=o.material});
+let skin=0;function wear(i){skin=i;for(const h of hero)h.traverse(o=>{if(o.isMesh)o.material=i?SK[i].m[KEYS.indexOf(o.userData.a)]||o.userData.a:o.userData.a})}
+const mon=pair(()=>{const g=new T.Group();part(g,M.mon,1.7,1.3,1,0,.7,0,BALL);
+ for(const s of[-1,1]){part(g,M.mon,.3,.7,.3,s*.55,1.35,0,CONE).rotation.z=-s*.4;part(g,M.eye,.22,.22,.1,s*.3,.95,-.47,BALL);part(g,M.mon,.3,1,.3,s*.95,.6,-.3).rotation.x=1}return g});
+const zombies=[0,1,2,3].map(()=>pair(()=>{const g=man();g.traverse(o=>{if(o.material==M.skin)o.material=M.zom;else if(o.material==M.coat)o.material=M.dark});g.arms.forEach(a=>a.rotation.x=1.5);return g}));
+const meteors=[0,1,2,3].map(i=>{const g=new T.Group();part(g,M.rust,1.3,1.1,1.2,0,0,0,ROCK);g.rotation.z=(i%2?-1:1)*.4;scene.add(g);return g});
+// atmospheric scattering: warna langit dan cahaya matahari yang menghambur
+const sky=new T.Mesh(new T.SphereGeometry(100,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+ vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec3 d;void main(){vec3 v=normalize(d),s=normalize(vec3(-.22,.16,-1.));float h=clamp(v.y*3.2,0.,1.),m=max(dot(v,s),0.);
+ vec3 c=mix(vec3(.102,.129,.239),vec3(.015,.02,.07),pow(h,.75));c+=vec3(.12,.16,.3)*pow(m,30.);
+ c+=vec3(.85,.9,1.)*smoothstep(.9993,.9996,m);c+=step(.996,fract(sin(dot(floor(v.xy*230.),vec2(12.9,78.2)))*43758.5))*h*.7;gl_FragColor=vec4(c,1.);}`}));
+sky.position.copy(cam.position);scene.add(sky);
+// partikel GPU: ekor api meteor dihitung di vertex shader
+const N=360,seed=new Float32Array(N*3),idx=new Float32Array(N),pg=new T.BufferGeometry();
+for(let i=0;i<N;i++){idx[i]=i%4;seed.set([R(),R()-.5,R()-.5],i*3)}
+pg.setAttribute('position',new T.BufferAttribute(seed,3));pg.setAttribute('m',new T.BufferAttribute(idx,1));
+const fireM=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{u:{value:0},px:{value:ren.getPixelRatio()}},
+ vertexShader:`attribute float m;uniform float u,px;varying float a,f;void main(){a=fract(position.x+u*7.);f=fract(u+m*.27);float p=f-a*.2,s=mod(m,2.)<.5?-1.:1.;
+ vec3 q=vec3(s*(8.-p*3.),16.-p*15.,-30.-m*3.);q.xz+=position.yz*a*2.5;q.y+=position.y*position.z*a*3.;
+ vec4 mv=modelViewMatrix*vec4(q,1.);gl_Position=projectionMatrix*mv;gl_PointSize=p<0.?0.:(1.-a)*px*420./-mv.z;}`,
+ fragmentShader:`varying float a,f;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;gl_FragColor=vec4(mix(vec3(1.,.85,.35),vec3(.8,.12,.02),a),(1.-r)*(1.-a)*.8);}`});
+const fire=new T.Points(pg,fireM);fire.frustumCulled=false;scene.add(fire);
+// volumetric lighting: lampu jalan dengan berkas cahaya
+const lamps=new T.Group();scene.add(lamps);
+const beam=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+ vertexShader:'varying vec3 n,e;varying float y,z;void main(){vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;e=-p.xyz;y=position.y/4.6+.5;z=-p.z;gl_Position=projectionMatrix*p;}',
+ fragmentShader:'varying vec3 n,e;varying float y,z;void main(){float a=pow(abs(dot(normalize(n),normalize(e))),2.)*y*.38*(1.-smoothstep(20.,62.,z));gl_FragColor=vec4(1.,.78,.45,a);}'});
+const cone=new T.CylinderGeometry(.15,1.5,4.6,24,1,true),bulb=new T.MeshBasicMaterial({color:'#ffe2a8'});
+for(let i=-6;i<1;i++){const s=i%2?1:-1,z=i*12;part(lamps,M.dark,.12,5,.12,s*3.3,2.5,z);part(lamps,M.dark,1,.1,.1,s*2.85,4.95,z);
+ part(lamps,bulb,.35,.2,.35,s*2.4,4.85,z,BALL);part(lamps,beam,1,1,1,s*2.4,2.4,z,cone)}
+const glow=[0].map(i=>{const l=new T.PointLight('#ffbe6b',1.8,11);scene.add(l);return l});
+let state='start',lane=0,jump=0,lives=3,anuk=0,coins=0,stuck=0,inv=0,gap=0,dist=0,t=0,best=0,items=[];
+try{best=+localStorage.getItem('best')||0}catch(e){}
+function drop(o){scene.remove(o.g[0],o.g[1]);o.gone=1}
+function add(k,l,z){const s=1+R()*1e6|0,g=pair(()=>{rs=s;return make(k)});items.push({k,g,x:l*1.6,z})}
+function reset(){items.forEach(drop);items=[];wear(0);lane=jump=anuk=coins=stuck=inv=gap=dist=0;lives=3;hero[0].position.x=0}
+function spawn(){const ls=[-1,0,1].sort(()=>R()-.5),n=R()<.4?2:1;
+ for(let i=0;i<n;i++)add(ls[i]&&R()<.55?'ruin':'car',ls[i],-55);
+ for(let i=0;i<3;i++)add('coin',ls[2],-55-i*2)}
+function over(){state='over';best=Math.max(best,Math.floor(anuk));try{localStorage.setItem('best',best)}catch(e){}
+ $('o').innerHTML=`<b>Tertangkap monster</b>Jouh kolai bejalan: ${Math.floor(anuk)}, koin: ${coins}\nJouh kolai bejalan terbaik: ${best}\nKetuk untuk main lagi`}
+let last=0,frames=0,since=0;
+function loop(now){frames++;if(now-since>1000){const fps=Math.round(frames*1000/(now-since)),pr=ren.getPixelRatio();
+  if(since&&fps<55&&pr>.8){ren.setPixelRatio(Math.max(.8,pr-.2));fireM.uniforms.px.value=ren.getPixelRatio()}
+  $('w').textContent='Urang Melumpat | '+fps+' fps';frames=0;since=now}
+ const dt=Math.min((now-last)/1000,.05);last=now;const h=hero[0];
+ if(state=='play'&&stuck>0){stuck-=dt;if(stuck<=0){lane=h.position.x=0;inv=1.5;items.filter(o=>o.z>-20).forEach(drop)}}
+ else if(state=='play'){const v=Math.min(12+anuk/60,22);t+=dt;const baju=Math.floor(t/300)%SK.length;if(baju!=skin)wear(baju);dist+=v*dt;anuk+=dt*10;gap-=v*dt;inv-=dt;
+  if(gap<=0){spawn();gap=13}
+  if(jump){jump+=dt*1.5;if(jump>=1)jump=0}
+  h.position.x+=(lane*1.6-h.position.x)*Math.min(1,dt*14);
+  for(const o of items){o.z+=v*dt;if(o.z>7){drop(o);continue}
+   if(o.hit||Math.abs(o.z)>.8||Math.abs(o.x-h.position.x)>.8)continue;
+   if(o.k=='coin'){coins++;anuk+=10;drop(o)}
+   else if(o.k=='heart'){wear((skin+1)%SK.length);drop(o)}
+   else if(inv<=0&&!(o.k=='car'&&jump>.15&&jump<.85)){o.hit=1;lives--;inv=1.5;navigator.vibrate&&navigator.vibrate(120);
+    if(o.k=='ruin'){stuck=1.2;inv=0;jump=0}if(!lives){over();break}}}
+  items=items.filter(o=>!o.gone)}
+ const run=state=='play'&&!stuck>0&&!jump?Math.sin(t*14)*.8:0;
+ h.position.y=Math.sin(jump*Math.PI)*2.2;h.visible=!(inv>0&&Math.floor(inv*10)%2);
+ for(const m of hero){m.legs[0].rotation.x=run;m.legs[1].rotation.x=-run;m.arms[0].rotation.x=-run;m.arms[1].rotation.x=run}mirror(hero);
+ mon[0].position.set(h.position.x*.6,Math.abs(Math.sin(now/130))*.2,2+Math.min(lives,3)*.7);mon[0].visible=state!='start';mirror(mon);
+ for(const o of items){o.g[0].position.set(o.x,0,o.z);if(o.k=='coin'||o.k=='heart')o.g[0].rotation.y=now/300;mirror(o.g)}
+ zombies.forEach((z,i)=>{z[0].position.set((i%2?1:-1)*3.9,0,-30+(i*9+dist)%36);z[0].rotation.z=Math.sin(now/250+i)*.12;z[1].visible=false});
+ meteors.forEach((m,i)=>{const f=(now/3500+i*.27)%1;m.position.set((i%2?1:-1)*(8-f*3),16-f*15,-30-i*3)});
+ towns.forEach(c=>c.position.z=dist%24);marks.position.z=dist%4;roadM.map.offset.y=(dist/4)%1;
+ $('l').textContent='♥'.repeat(lives);$('s').textContent=`Jouh kolai bejalan ${Math.floor(anuk)}\nKoin ${coins}\n${SK[skin].n}`;$('s').style.whiteSpace='pre';
+ $('o').style.display=state=='play'&&!(stuck>0)?'none':'flex';if(state=='play'&&stuck>0)$('o').innerHTML='<b>Tekekoit!</b>';
+ fireM.uniforms.u.value=(now/3500)%1000;lamps.position.z=dist%24;
+ glow.forEach((l,i)=>{const k=-i;l.position.set(k%2?2.4:-2.4,4.6,k*12+dist%12);l.position.x=(Math.floor(dist/12)+i)%2?2.4:-2.4});
+ ren.render(scene,cam);requestAnimationFrame(loop)}
+function act(a){if(state!='play'){if(a=='tap'){reset();state='play'}return}
+ if(stuck>0)return;
+ if(a=='left')lane=Math.max(-1,lane-1);if(a=='right')lane=Math.min(1,lane+1);if(a=='up'&&!jump)jump=.001}
+let sx=null,sy,done;const c=ren.domElement;
+c.onpointerdown=e=>{sx=e.clientX;sy=e.clientY;done=false;c.setPointerCapture(e.pointerId)};
+c.onpointermove=e=>{if(done||sx==null||state!='play')return;const x=e.clientX-sx,y=e.clientY-sy;
+ if(Math.max(Math.abs(x),Math.abs(y))>28){done=true;Math.abs(x)>Math.abs(y)?act(x<0?'left':'right'):y<0&&act('up')}};
+c.onpointerup=()=>{if(!done)act('tap');sx=null};
+addEventListener('keydown',e=>{const a={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',' ':'tap',Enter:'tap'}[e.key];if(a){e.preventDefault();act(a)}});
+requestAnimationFrame(loop);
+</script></body></html>
