@@ -30,7 +30,7 @@ jobs:
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
             for d in android/app/src/main/res/mipmap-*; do
               for n in ic_launcher ic_launcher_round; do
-                convert icon.png -resize 192x192^ -gravity center -extent 192x192 $d/$n.png
+                cp icon.png $d/$n.png
               done
             done
           fi
